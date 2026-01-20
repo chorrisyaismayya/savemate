@@ -1,0 +1,1107 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  PieChart, Pie, Cell, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, AreaChart, Area 
+} from 'recharts';
+import { 
+  Wallet, Target, TrendingUp, Plus, Minus, Calendar, 
+  ArrowRight, PiggyBank, LayoutDashboard, History, CheckCircle, AlertCircle, Lightbulb, Coffee, Bus, BookOpen, Star,
+  Pencil, Trash2, PieChart as PieChartIcon, CreditCard, Clock, AlertTriangle, X
+} from 'lucide-react';
+
+// --- Komponen Utilitas ---
+
+const formatCurrency = (amount) => {
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  }).format(amount);
+};
+
+const calculateDaysRemaining = (deadline) => {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const targetDate = new Date(deadline);
+  targetDate.setHours(0, 0, 0, 0);
+  const diffTime = targetDate - today;
+  const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+  return diffDays; 
+};
+
+// Kategori untuk dropdown
+const EXPENSE_CATEGORIES = [
+  { id: 'jajan', label: 'Jajan & Makan', icon: Coffee },
+  { id: 'transport', label: 'Transportasi', icon: Bus },
+  { id: 'sekolah', label: 'Keperluan Sekolah', icon: BookOpen },
+  { id: 'hobi', label: 'Hobi & Main', icon: Star },
+  { id: 'lainnya', label: 'Lain-lain', icon: AlertCircle },
+];
+
+const INCOME_CATEGORIES = [
+  { id: 'saku', label: 'Uang Saku', icon: Wallet },
+  { id: 'hadiah', label: 'Hadiah/THR', icon: Star },
+  { id: 'kerja', label: 'Kerja Sampingan', icon: TrendingUp },
+];
+
+// --- Sub-Components ---
+
+// 1. Komponen Modal Konfirmasi Baru
+const ConfirmModal = ({ isOpen, title, message, onConfirm, onCancel }) => {
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-in fade-in duration-200">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 transform transition-all scale-100 animate-in zoom-in-95 duration-200">
+        <h3 className="text-xl font-bold text-slate-800 mb-2">{title}</h3>
+        <p className="text-slate-600 mb-6 text-sm leading-relaxed">{message}</p>
+        <div className="flex gap-3">
+          <button 
+            onClick={onCancel}
+            className="flex-1 py-3 text-slate-600 font-semibold hover:bg-slate-50 rounded-xl transition border border-slate-200"
+          >
+            Batal
+          </button>
+          <button 
+            onClick={onConfirm}
+            className="flex-1 py-3 bg-indigo-600 text-white font-semibold hover:bg-indigo-700 rounded-xl transition shadow-lg shadow-indigo-200"
+          >
+            Ya, Lanjutkan
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const TransactionForm = ({ type, initialData, onSave, onCancel }) => {
+  const isEditing = !!initialData;
+  const currentType = isEditing ? initialData.type : (type === 'add-money' ? 'in' : 'out');
+  
+  const [amount, setAmount] = useState(initialData ? initialData.amount : '');
+  const [desc, setDesc] = useState(initialData ? initialData.description : '');
+  const [category, setCategory] = useState(initialData ? initialData.category : '');
+  const [date, setDate] = useState(initialData ? initialData.date : new Date().toLocaleDateString('en-CA'));
+
+  const categoryList = currentType === 'in' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (amount && desc && category && date) {
+      onSave(amount, desc, currentType, category, date);
+      if (!isEditing) {
+        setAmount('');
+        setDesc('');
+        setCategory('');
+        setDate(new Date().toLocaleDateString('en-CA'));
+      }
+    }
+  };
+
+  return (
+    <div className="animate-in zoom-in-95 duration-300 h-full flex flex-col justify-center">
+      <div className="bg-white p-6 rounded-2xl shadow-xl border border-slate-100 max-w-md mx-auto w-full">
+        <div className="text-center mb-4">
+          <h2 className="text-xl font-bold text-slate-800">
+            {isEditing ? 'Ubah Catatan' : (type === 'add-money' ? 'Yeay! Ada Pemasukan' : 'Catat Pengeluaran')}
+          </h2>
+          <p className="text-slate-500 text-sm">
+            {isEditing ? 'Perbaiki data yang salah ya.' : 'Jujur sama diri sendiri itu kunci sukses!'}
+          </p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-2">Tanggal</label>
+            <input 
+              type="date" 
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="w-full p-3 bg-slate-50 rounded-xl border-none focus:ring-2 focus:ring-indigo-500 outline-none font-medium text-slate-700"
+              required
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-2">Jumlah Uang (Rp)</label>
+            <input 
+              type="number" 
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              className="w-full text-2xl font-bold p-3 bg-slate-50 rounded-xl border-none focus:ring-2 focus:ring-indigo-500 outline-none text-center"
+              placeholder="0"
+              autoFocus={!isEditing}
+            />
+          </div>
+          
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-2">Kategori</label>
+            <div className="grid grid-cols-3 gap-2">
+              {categoryList.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setCategory(cat.id)}
+                  className={`p-2 rounded-lg text-xs font-medium border flex flex-col items-center gap-1 transition ${
+                    category === cat.id 
+                      ? 'bg-indigo-100 border-indigo-500 text-indigo-700' 
+                      : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'
+                  }`}
+                >
+                  <cat.icon size={16} />
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-2">Keterangan</label>
+            <input 
+              type="text" 
+              value={desc}
+              onChange={(e) => setDesc(e.target.value)}
+              className="w-full p-3 bg-slate-50 rounded-xl border-none focus:ring-2 focus:ring-indigo-500 outline-none"
+              placeholder={currentType === 'in' ? "Contoh: Sisa uang jajan" : "Contoh: Beli Es Teh"}
+            />
+          </div>
+
+          <div className="flex gap-3 pt-4">
+            <button 
+              type="button" 
+              onClick={onCancel}
+              className="flex-1 py-3 text-slate-600 font-semibold hover:bg-slate-50 rounded-xl transition"
+            >
+              Batal
+            </button>
+            <button 
+              type="submit" 
+              disabled={!amount || !category || !desc}
+              className={`flex-1 py-3 text-white font-semibold rounded-xl shadow-lg transition transform active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed ${
+                isEditing 
+                  ? 'bg-blue-600 hover:bg-blue-700' 
+                  : (type === 'add-money' ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-pink-600 hover:bg-pink-700')
+              }`}
+            >
+              {isEditing ? 'Simpan Perubahan' : 'Simpan'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
+
+const LoansView = ({ loans, onAddLoan, onDeleteLoan, onToggleLoanStatus }) => {
+  const [lenderName, setLenderName] = useState('');
+  const [loanAmount, setLoanAmount] = useState('');
+  const [dueDate, setDueDate] = useState('');
+
+  const handleAddLoan = (e) => {
+    e.preventDefault();
+    if (lenderName && loanAmount && dueDate) {
+      onAddLoan(lenderName, loanAmount, dueDate);
+      setLenderName('');
+      setLoanAmount('');
+      setDueDate('');
+    }
+  };
+
+  const sortedLoans = [...loans].sort((a, b) => a.isPaid === b.isPaid ? 0 : a.isPaid ? 1 : -1);
+
+  return (
+    <div className="space-y-6 animate-in slide-in-from-right duration-300">
+      <div className="bg-orange-600 rounded-2xl p-6 text-white shadow-lg">
+        <h2 className="text-2xl font-bold mb-2 flex items-center gap-2">
+          <CreditCard size={24} /> Catatan Utang
+        </h2>
+        <p className="text-orange-100 text-sm">
+          Jangan lupa dicatat dan dibayar tepat waktu ya!
+        </p>
+      </div>
+
+      <form onSubmit={handleAddLoan} className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
+        <h3 className="font-bold text-slate-800 mb-4">Pinjam ke siapa?</h3>
+        <div className="space-y-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-500 mb-1">Nama Pemberi Pinjaman</label>
+            <input 
+              type="text" 
+              value={lenderName}
+              onChange={(e) => setLenderName(e.target.value)}
+              className="w-full p-3 bg-slate-50 rounded-xl border-none focus:ring-2 focus:ring-orange-500 outline-none"
+              placeholder="Misal: Budi, Koperasi Sekolah, dll"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">Jumlah Pinjaman</label>
+              <input 
+                type="number" 
+                value={loanAmount}
+                onChange={(e) => setLoanAmount(e.target.value)}
+                className="w-full p-3 bg-slate-50 rounded-xl border-none focus:ring-2 focus:ring-orange-500 outline-none"
+                placeholder="Rp"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">Jatuh Tempo</label>
+              <input 
+                type="date" 
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+                className="w-full p-3 bg-slate-50 rounded-xl border-none focus:ring-2 focus:ring-orange-500 outline-none"
+              />
+            </div>
+          </div>
+          <button type="submit" className="w-full bg-orange-600 text-white py-3 rounded-xl font-semibold hover:bg-orange-700 transition shadow-md">
+            Simpan Catatan
+          </button>
+        </div>
+      </form>
+
+      <div className="space-y-4">
+        {sortedLoans.map((loan) => {
+          const daysLeft = calculateDaysRemaining(loan.deadline);
+          const isOverdue = daysLeft < 0 && !loan.isPaid;
+          const isNearDue = daysLeft >= 0 && daysLeft <= 3 && !loan.isPaid;
+
+          return (
+            <div 
+              key={loan.id} 
+              className={`p-5 rounded-2xl shadow-sm border relative overflow-hidden transition-colors ${
+                loan.isPaid 
+                  ? 'bg-slate-50 border-slate-200 opacity-75' 
+                  : isOverdue 
+                    ? 'bg-red-50 border-red-200' 
+                    : isNearDue
+                      ? 'bg-orange-50 border-orange-200'
+                      : 'bg-white border-slate-100'
+              }`}
+            >
+              <div className="flex justify-between items-start mb-3">
+                <div>
+                  <h4 className={`font-bold text-lg ${loan.isPaid ? 'text-slate-500 line-through' : 'text-slate-800'}`}>
+                    {loan.name}
+                  </h4>
+                  <p className="text-xs text-slate-500 flex items-center gap-1 mt-1">
+                    <Clock size={12} /> Jatuh Tempo: {new Date(loan.deadline).toLocaleDateString('id-ID', { dateStyle: 'long' })}
+                  </p>
+                </div>
+                {loan.isPaid ? (
+                  <span className="bg-green-100 text-green-700 px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1">
+                    <CheckCircle size={12} /> Lunas
+                  </span>
+                ) : (
+                  <button 
+                    onClick={() => onToggleLoanStatus(loan.id)}
+                    className="bg-white border border-slate-200 text-slate-600 hover:bg-green-50 hover:text-green-600 hover:border-green-200 px-3 py-1.5 rounded-lg text-xs font-bold transition shadow-sm"
+                  >
+                    Tandai Lunas
+                  </button>
+                )}
+              </div>
+
+              <div className="flex justify-between items-end mt-4">
+                <span className={`text-xl font-bold ${loan.isPaid ? 'text-slate-400' : 'text-orange-600'}`}>
+                  {formatCurrency(loan.amount)}
+                </span>
+                
+                {!loan.isPaid && (
+                  <div className="flex items-center gap-1 text-xs font-bold">
+                    {isOverdue ? (
+                      <span className="text-red-600 flex items-center gap-1 bg-red-100 px-2 py-1 rounded">
+                        <AlertTriangle size={12} /> Telat {Math.abs(daysLeft)} hari!
+                      </span>
+                    ) : (
+                      <span className={`${isNearDue ? 'text-orange-600' : 'text-slate-400'}`}>
+                        {daysLeft} hari lagi
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <button 
+                onClick={() => onDeleteLoan(loan.id)}
+                className="absolute top-5 right-5 text-slate-300 hover:text-red-500 transition opacity-20 hover:opacity-100"
+                title="Hapus Catatan"
+              >
+                <Trash2 size={16} />
+              </button>
+            </div>
+          );
+        })}
+        {loans.length === 0 && (
+          <div className="text-center py-10 text-slate-400">
+            <CreditCard size={48} className="mx-auto mb-2 opacity-20" />
+            <p>Bagus! Kamu tidak punya catatan utang.</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const MonthlyRecapView = ({ transactions }) => {
+  const historyByMonth = transactions.reduce((acc, tx) => {
+    const date = new Date(tx.date);
+    const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+    if (!acc[monthKey]) {
+      acc[monthKey] = { in: 0, out: 0, categories: {} };
+    }
+    if (tx.type === 'in') {
+      acc[monthKey].in += tx.amount;
+    } else {
+      acc[monthKey].out += tx.amount;
+      const cat = tx.category || 'lainnya';
+      acc[monthKey].categories[cat] = (acc[monthKey].categories[cat] || 0) + tx.amount;
+    }
+    return acc;
+  }, {});
+
+  const sortedMonths = Object.keys(historyByMonth).sort().reverse();
+
+  return (
+    <div className="space-y-6 animate-in fade-in duration-500">
+        <div className="bg-indigo-600 rounded-2xl p-6 text-white shadow-lg">
+            <h2 className="text-2xl font-bold mb-2 flex items-center gap-2">
+                <PieChartIcon size={24} /> Rekap Bulanan
+            </h2>
+            <p className="text-indigo-100 text-sm">
+                Lihat ke mana saja uangmu pergi setiap bulannya.
+            </p>
+        </div>
+        
+        {sortedMonths.length === 0 ? (
+             <div className="text-center py-12 text-slate-400">
+                <Calendar size={48} className="mx-auto mb-2 opacity-20" />
+                <p>Belum ada data transaksi untuk direkap.</p>
+             </div>
+        ) : (
+            sortedMonths.map(monthKey => {
+                const data = historyByMonth[monthKey];
+                const [year, month] = monthKey.split('-');
+                const monthName = new Date(year, month - 1, 1).toLocaleString('id-ID', { month: 'long', year: 'numeric' });
+                const savings = data.in - data.out;
+
+                const topExpenses = Object.entries(data.categories)
+                    .map(([key, value]) => ({
+                        name: EXPENSE_CATEGORIES.find(c => c.id === key)?.label || 'Lainnya',
+                        value
+                    }))
+                    .sort((a, b) => b.value - a.value)
+                    .slice(0, 3);
+
+                return (
+                    <div key={monthKey} className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
+                        <div className="flex justify-between items-center border-b border-slate-100 pb-2 mb-3">
+                            <h3 className="font-bold text-lg text-slate-800">{monthName}</h3>
+                            <span className={`text-xs font-bold px-2 py-1 rounded-full ${savings >= 0 ? 'bg-blue-100 text-blue-700' : 'bg-red-100 text-red-700'}`}>
+                                {savings >= 0 ? 'Surplus' : 'Defisit'}
+                            </span>
+                        </div>
+                        
+                        <div className="grid grid-cols-3 gap-2 mb-4 text-center">
+                            <div className="p-2 bg-emerald-50 rounded-lg">
+                                <p className="text-xs text-slate-500 mb-1">Masuk</p>
+                                <p className="font-bold text-emerald-600 text-xs sm:text-sm">{formatCurrency(data.in)}</p>
+                            </div>
+                            <div className="p-2 bg-pink-50 rounded-lg">
+                                <p className="text-xs text-slate-500 mb-1">Keluar</p>
+                                <p className="font-bold text-pink-600 text-xs sm:text-sm">{formatCurrency(data.out)}</p>
+                            </div>
+                            <div className="p-2 bg-slate-50 rounded-lg">
+                                <p className="text-xs text-slate-500 mb-1">Sisa</p>
+                                <p className={`font-bold text-xs sm:text-sm ${savings >= 0 ? 'text-slate-700' : 'text-red-500'}`}>{formatCurrency(savings)}</p>
+                            </div>
+                        </div>
+                        
+                        {topExpenses.length > 0 && (
+                            <div className="bg-slate-50 rounded-xl p-3">
+                                <p className="text-[10px] uppercase font-bold text-slate-400 mb-2">Pengeluaran Terbesar</p>
+                                <div className="space-y-2">
+                                    {topExpenses.map((item, idx) => (
+                                        <div key={idx} className="flex justify-between text-xs items-center">
+                                            <span className="text-slate-600 flex items-center gap-1">
+                                                <span className="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
+                                                {item.name}
+                                            </span>
+                                            <span className="font-medium text-slate-800">{formatCurrency(item.value)}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                );
+            })
+        )}
+    </div>
+  );
+};
+
+const GoalsView = ({ goals, balance, onAddGoal, onDeleteGoal }) => {
+  const [newGoalName, setNewGoalName] = useState('');
+  const [newGoalAmount, setNewGoalAmount] = useState('');
+  const [newGoalDate, setNewGoalDate] = useState('');
+
+  const handleAddGoal = (e) => {
+    e.preventDefault();
+    if (newGoalName && newGoalAmount && newGoalDate) {
+      onAddGoal(newGoalName, newGoalAmount, newGoalDate);
+      setNewGoalName('');
+      setNewGoalAmount('');
+      setNewGoalDate('');
+    }
+  };
+
+  return (
+    <div className="space-y-6 animate-in slide-in-from-right duration-300">
+      <div className="bg-indigo-600 rounded-2xl p-6 text-white shadow-lg">
+        <h2 className="text-2xl font-bold mb-2 flex items-center gap-2">
+          <Target size={24} /> Target Impian
+        </h2>
+        <p className="text-indigo-100 text-sm">
+          Setiap impian besar dimulai dari langkah kecil. Tulis targetmu di sini!
+        </p>
+      </div>
+
+      <form onSubmit={handleAddGoal} className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
+        <h3 className="font-bold text-slate-800 mb-4">Mau beli apa nanti?</h3>
+        <div className="space-y-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-500 mb-1">Nama Barang / Tujuan</label>
+            <input 
+              type="text" 
+              value={newGoalName}
+              onChange={(e) => setNewGoalName(e.target.value)}
+              className="w-full p-3 bg-slate-50 rounded-xl border-none focus:ring-2 focus:ring-indigo-500 outline-none"
+              placeholder="Misal: Sepatu Baru"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">Harganya Berapa?</label>
+              <input 
+                type="number" 
+                value={newGoalAmount}
+                onChange={(e) => setNewGoalAmount(e.target.value)}
+                className="w-full p-3 bg-slate-50 rounded-xl border-none focus:ring-2 focus:ring-indigo-500 outline-none"
+                placeholder="Rp"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">Target Tercapai Kapan?</label>
+              <input 
+                type="date" 
+                value={newGoalDate}
+                onChange={(e) => setNewGoalDate(e.target.value)}
+                className="w-full p-3 bg-slate-50 rounded-xl border-none focus:ring-2 focus:ring-indigo-500 outline-none"
+              />
+            </div>
+          </div>
+          <button type="submit" className="w-full bg-indigo-600 text-white py-3 rounded-xl font-semibold hover:bg-indigo-700 transition shadow-md">
+            Mulai Mimpi Baru
+          </button>
+        </div>
+      </form>
+
+      <div className="space-y-4">
+        {goals.map((goal) => {
+          const isAchieved = balance >= goal.targetAmount;
+          const percentage = Math.min((balance / goal.targetAmount) * 100, 100);
+
+          return (
+            <div key={goal.id} className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 relative overflow-hidden group">
+              <div className="flex justify-between items-center mb-3">
+                <h4 className="font-bold text-lg text-slate-800">{goal.name}</h4>
+                {isAchieved && (
+                  <span className="bg-green-100 text-green-700 px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1">
+                    <CheckCircle size={12} /> Lunas!
+                  </span>
+                )}
+              </div>
+              
+              <div className="relative w-full h-4 bg-slate-100 rounded-full overflow-hidden mb-2">
+                  <div 
+                    className={`h-full rounded-full transition-all duration-1000 ${isAchieved ? 'bg-green-500' : 'bg-indigo-500'}`} 
+                    style={{ width: `${percentage}%` }}
+                  />
+              </div>
+              <div className="flex justify-between text-xs text-slate-500 font-medium">
+                <span>Terkumpul: {formatCurrency(Math.min(balance, goal.targetAmount))}</span>
+                <span>Target: {formatCurrency(goal.targetAmount)}</span>
+              </div>
+
+              <button 
+                onClick={() => onDeleteGoal(goal.id)}
+                className="absolute top-5 right-5 text-slate-300 hover:text-red-500 opacity-0 group-hover:opacity-100 transition"
+              >
+                <Minus size={16} />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+// --- Komponen Utama Aplikasi ---
+
+export default function SaveMate() {
+  const [activeTab, setActiveTab] = useState('dashboard');
+  
+  const [balance, setBalance] = useState(0);
+  const [transactions, setTransactions] = useState([]);
+  const [goals, setGoals] = useState([]);
+  const [loans, setLoans] = useState([]); 
+  
+  const [editingTransaction, setEditingTransaction] = useState(null);
+
+  // State untuk Modal Konfirmasi
+  const [modalConfig, setModalConfig] = useState({ 
+    isOpen: false, 
+    title: '', 
+    message: '', 
+    onConfirm: null 
+  });
+
+  // Fungsi Helper untuk memunculkan modal
+  const showConfirm = (title, message, onConfirm) => {
+    setModalConfig({
+      isOpen: true,
+      title,
+      message,
+      onConfirm: () => {
+        onConfirm();
+        setModalConfig(prev => ({ ...prev, isOpen: false }));
+      }
+    });
+  };
+
+  const closeConfirm = () => {
+    setModalConfig(prev => ({ ...prev, isOpen: false }));
+  };
+
+  useEffect(() => {
+    const savedTransactions = JSON.parse(localStorage.getItem('savemate_transactions')) || [];
+    const savedGoals = JSON.parse(localStorage.getItem('savemate_goals')) || [];
+    const savedLoans = JSON.parse(localStorage.getItem('savemate_loans')) || [];
+    
+    setTransactions(savedTransactions);
+    setGoals(savedGoals);
+    setLoans(savedLoans);
+    recalculateBalance(savedTransactions);
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem('savemate_transactions', JSON.stringify(transactions));
+    recalculateBalance(transactions);
+  }, [transactions]);
+
+  useEffect(() => {
+    localStorage.setItem('savemate_goals', JSON.stringify(goals));
+  }, [goals]);
+
+  useEffect(() => {
+    localStorage.setItem('savemate_loans', JSON.stringify(loans));
+  }, [loans]);
+
+  const recalculateBalance = (txs) => {
+    const total = txs.reduce((acc, curr) => {
+      return curr.type === 'in' ? acc + curr.amount : acc - curr.amount;
+    }, 0);
+    setBalance(total);
+  };
+
+  const addTransaction = (amount, description, type, category, date) => {
+    const newTx = {
+      id: Date.now(),
+      date: date,
+      amount: parseFloat(amount),
+      description,
+      type,
+      category 
+    };
+    
+    const newTransactions = [newTx, ...transactions].sort((a, b) => new Date(b.date) - new Date(a.date));
+    setTransactions(newTransactions);
+    setActiveTab('dashboard'); 
+  };
+
+  const deleteTransaction = (id) => {
+    showConfirm(
+      "Hapus Catatan?",
+      "Catatan ini akan dihapus secara permanen dari riwayat.",
+      () => {
+        const updatedTransactions = transactions.filter(t => t.id !== id);
+        setTransactions(updatedTransactions);
+      }
+    );
+  };
+
+  const startEditTransaction = (tx) => {
+    setEditingTransaction(tx);
+    setActiveTab('edit-transaction');
+  };
+
+  const updateTransaction = (amount, description, type, category, date) => {
+    const updatedTx = {
+      ...editingTransaction,
+      amount: parseFloat(amount),
+      description,
+      type,
+      category,
+      date
+    };
+    
+    const updatedList = transactions.map(t => t.id === updatedTx.id ? updatedTx : t)
+                                    .sort((a, b) => new Date(b.date) - new Date(a.date));
+    
+    setTransactions(updatedList);
+    setEditingTransaction(null);
+    setActiveTab('history');
+  };
+
+  const addGoal = (name, targetAmount, deadline) => {
+    const newGoal = {
+      id: Date.now(),
+      name,
+      targetAmount: parseFloat(targetAmount),
+      deadline,
+    };
+    setGoals([...goals, newGoal]);
+  };
+
+  const deleteGoal = (id) => {
+    showConfirm(
+      "Hapus Target?",
+      "Target ini akan dihapus. Jangan menyerah pada mimpimu ya!",
+      () => setGoals(goals.filter(g => g.id !== id))
+    );
+  };
+
+  // --- Fungsi Utang ---
+  const addLoan = (name, amount, deadline) => {
+    const newLoan = {
+      id: Date.now(),
+      name,
+      amount: parseFloat(amount),
+      deadline,
+      isPaid: false
+    };
+    setLoans([...loans, newLoan]);
+  };
+
+  const deleteLoan = (id) => {
+    showConfirm(
+      "Hapus Data Utang?",
+      "Data utang ini akan dihapus dari daftar.",
+      () => setLoans(loans.filter(l => l.id !== id))
+    );
+  };
+
+  // --- MODIFIKASI PERBAIKAN: Fungsi Bayar Utang ---
+  const toggleLoanStatus = (id) => {
+    const loan = loans.find(l => l.id === id);
+    if (!loan) return;
+
+    if (!loan.isPaid) {
+      // Konfirmasi Lunas
+      showConfirm(
+        "Lunasi Utang?",
+        `Yakin ingin melunasi utang ke ${loan.name} sebesar ${formatCurrency(loan.amount)}?\nSaldo tabungan akan otomatis berkurang.`,
+        () => {
+          setLoans(prevLoans => prevLoans.map(l => l.id === id ? { ...l, isPaid: true } : l));
+          
+          const newTx = {
+            id: Date.now(),
+            date: new Date().toLocaleDateString('en-CA'),
+            amount: parseFloat(loan.amount),
+            description: `Bayar Utang: ${loan.name}`,
+            type: 'out',
+            category: 'lainnya' 
+          };
+          
+          setTransactions(prevTransactions => {
+              const updated = [newTx, ...prevTransactions].sort((a, b) => new Date(b.date) - new Date(a.date));
+              return updated;
+          });
+        }
+      );
+    } else {
+      // Konfirmasi Batal Lunas
+      showConfirm(
+        "Batalkan Status Lunas?",
+        "Status utang akan kembali menjadi belum lunas. Catatan pengeluaran di Riwayat TIDAK akan dihapus otomatis (hapus manual jika perlu).",
+        () => {
+          setLoans(prevLoans => prevLoans.map(l => l.id === id ? { ...l, isPaid: false } : l));
+        }
+      );
+    }
+  };
+
+  const getAnalysis = () => {
+    if (transactions.length === 0) return null;
+    const dates = transactions.map(t => new Date(t.date).getTime());
+    const minDate = Math.min(...dates);
+    const today = new Date().getTime();
+    const daysActive = Math.max(1, Math.ceil((today - minDate) / (1000 * 60 * 60 * 24)));
+    const totalIn = transactions.filter(t => t.type === 'in').reduce((sum, t) => sum + t.amount, 0);
+    const totalOut = transactions.filter(t => t.type === 'out').reduce((sum, t) => sum + t.amount, 0);
+    const netSavings = totalIn - totalOut;
+    const averageDailySavingAbility = netSavings / daysActive;
+    
+    const expensesByCategory = {};
+    transactions.filter(t => t.type === 'out').forEach(t => {
+      const cat = t.category || 'lainnya';
+      expensesByCategory[cat] = (expensesByCategory[cat] || 0) + t.amount;
+    });
+    
+    let topExpenseCategory = null;
+    let maxExpense = 0;
+    Object.entries(expensesByCategory).forEach(([cat, amount]) => {
+      if (amount > maxExpense) {
+        maxExpense = amount;
+        topExpenseCategory = cat;
+      }
+    });
+
+    const topExpenseLabel = EXPENSE_CATEGORIES.find(c => c.id === topExpenseCategory)?.label || 'Lain-lain';
+
+    return { averageDailySavingAbility, topExpenseCategory, topExpenseLabel, daysActive };
+  };
+
+  const renderDashboard = () => {
+    const analysis = getAnalysis();
+    const totalTarget = goals.reduce((acc, curr) => acc + curr.targetAmount, 0);
+    const data = transactions.slice().reverse().map(t => ({
+      name: t.date.split('-').slice(1).join('/'),
+      amount: t.type === 'in' ? t.amount : -t.amount
+    }));
+
+    const urgentLoans = loans.filter(l => {
+      const daysLeft = calculateDaysRemaining(l.deadline);
+      return !l.isPaid && daysLeft <= 3; 
+    });
+
+    return (
+      <div className="space-y-6 animate-in fade-in duration-500">
+        <div className="bg-gradient-to-r from-indigo-600 to-purple-600 rounded-2xl p-6 text-white shadow-lg">
+          <div className="flex justify-between items-start">
+            <div>
+              <p className="text-indigo-100 text-sm font-medium mb-1">Total Tabunganmu</p>
+              <h2 className="text-4xl font-bold tracking-tight">{formatCurrency(balance)}</h2>
+            </div>
+            <div className="p-3 bg-white/20 rounded-full backdrop-blur-sm">
+              <Wallet size={32} className="text-white" />
+            </div>
+          </div>
+          <div className="mt-6 flex gap-3">
+            <button 
+              onClick={() => setActiveTab('add-money')}
+              className="flex-1 bg-white text-indigo-700 py-2.5 rounded-xl font-semibold hover:bg-indigo-50 transition flex items-center justify-center gap-2 shadow-sm"
+            >
+              <Plus size={18} /> Pemasukan
+            </button>
+            <button 
+              onClick={() => setActiveTab('withdraw-money')}
+              className="flex-1 bg-indigo-800/50 text-white py-2.5 rounded-xl font-semibold hover:bg-indigo-800/70 transition flex items-center justify-center gap-2"
+            >
+              <Minus size={18} /> Pengeluaran
+            </button>
+          </div>
+        </div>
+
+        {urgentLoans.length > 0 && (
+          <div className="bg-red-50 border border-red-200 rounded-2xl p-4 shadow-sm animate-pulse">
+            <div className="flex items-center gap-3 mb-2">
+              <div className="p-2 bg-red-100 rounded-lg text-red-600">
+                <AlertTriangle size={20} />
+              </div>
+              <div>
+                <h3 className="font-bold text-red-900">Pengingat Utang!</h3>
+                <p className="text-xs text-red-700">Ada {urgentLoans.length} utang yang harus segera dibayar.</p>
+              </div>
+            </div>
+            <div className="space-y-2 mt-2">
+              {urgentLoans.slice(0, 2).map(loan => {
+                 const daysLeft = calculateDaysRemaining(loan.deadline);
+                 return (
+                  <div key={loan.id} className="bg-white p-3 rounded-lg border border-red-100 flex justify-between items-center text-sm">
+                    <span className="font-medium text-slate-700">{loan.name} ({formatCurrency(loan.amount)})</span>
+                    <span className="text-red-600 font-bold text-xs">
+                      {daysLeft < 0 ? `Telat ${Math.abs(daysLeft)} hari` : `${daysLeft} hari lagi`}
+                    </span>
+                  </div>
+                 )
+              })}
+              {urgentLoans.length > 2 && <p className="text-center text-xs text-red-600 font-medium">Lihat selengkapnya di menu Utang</p>}
+            </div>
+          </div>
+        )}
+
+        {goals.length > 0 && (
+          <div className="bg-white border border-slate-100 rounded-2xl p-5 shadow-sm space-y-4">
+            <div className="flex items-center gap-2 mb-2">
+               <Lightbulb className="text-yellow-500 fill-yellow-500" size={24} />
+               <h3 className="font-bold text-slate-800 text-lg">Analisis SaveMate</h3>
+            </div>
+            {goals.map(goal => {
+              const daysLeft = calculateDaysRemaining(goal.deadline);
+              const remainingAmount = Math.max(0, goal.targetAmount - balance);
+              const requiredDaily = daysLeft > 0 ? remainingAmount / daysLeft : 0;
+              const isRealistic = analysis && (analysis.averageDailySavingAbility >= requiredDaily);
+              const isAchieved = balance >= goal.targetAmount;
+              if (isAchieved) return null;
+
+              return (
+                <div key={goal.id} className="bg-slate-50 p-4 rounded-xl border border-slate-200">
+                  <div className="flex justify-between items-center mb-2">
+                    <span className="font-bold text-slate-700">{goal.name}</span>
+                    <span className="text-xs text-slate-500">{Math.max(0, daysLeft)} hari lagi</span>
+                  </div>
+                  <div className="text-sm space-y-2">
+                    <p className="flex justify-between">
+                      <span>Perlu nabung:</span> 
+                      <span className="font-semibold">{formatCurrency(requiredDaily)} / hari</span>
+                    </p>
+                    {analysis ? (
+                      <>
+                        <p className="flex justify-between text-slate-500 text-xs">
+                          <span>Kebiasaan nabungmu saat ini:</span>
+                          <span>~{formatCurrency(analysis.averageDailySavingAbility)} / hari</span>
+                        </p>
+                        <div className={`mt-3 p-3 rounded-lg text-sm flex items-start gap-3 ${isRealistic ? 'bg-green-100 text-green-800' : 'bg-orange-100 text-orange-800'}`}>
+                          {isRealistic ? (
+                            <>
+                              <CheckCircle size={20} className="shrink-0 mt-0.5" />
+                              <div><strong>Target Realistis!</strong><p>Gaya hidupmu sudah pas. Pertahankan ya!</p></div>
+                            </>
+                          ) : (
+                            <>
+                              <AlertCircle size={20} className="shrink-0 mt-0.5" />
+                              <div>
+                                <strong>Agak Berat Nih...</strong>
+                                <p>Target harianmu lebih besar dari sisa uangmu biasanya.</p>
+                                {analysis.topExpenseCategory && (
+                                  <p className="mt-2 font-semibold bg-white/50 p-2 rounded">
+                                    Tips: Kurangi pengeluaran <span className="underline">{analysis.topExpenseLabel}</span>.
+                                  </p>
+                                )}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      </>
+                    ) : <p className="text-xs text-slate-400 italic">Catat transaksi untuk analisis.</p>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
+          <h3 className="font-bold text-slate-800 mb-4 flex items-center gap-2">
+            <TrendingUp size={20} className="text-indigo-600" /> Tren Keuanganmu
+          </h3>
+          <div className="h-48 w-full">
+            {data.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={data}>
+                  <defs>
+                    <linearGradient id="colorAmount" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#4f46e5" stopOpacity={0.2}/>
+                      <stop offset="95%" stopColor="#4f46e5" stopOpacity={0}/>
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                  <XAxis dataKey="name" tick={{fontSize: 10}} interval="preserveStartEnd" />
+                  <YAxis hide />
+                  <RechartsTooltip formatter={(value) => formatCurrency(value)} />
+                  <Area type="monotone" dataKey="amount" stroke="#4f46e5" strokeWidth={3} fillOpacity={1} fill="url(#colorAmount)" />
+                </AreaChart>
+              </ResponsiveContainer>
+            ) : <div className="h-full flex flex-col items-center justify-center text-slate-400 text-sm"><p>Grafik muncul setelah mencatat data.</p></div>}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderHistory = () => {
+    return (
+      <div className="space-y-4 animate-in fade-in duration-500">
+        <h2 className="text-xl font-bold text-slate-800 mb-4 px-2">Riwayat Uangmu</h2>
+        {transactions.length > 0 ? (
+          transactions.map((tx) => {
+            const catObj = [...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES].find(c => c.id === tx.category);
+            const Icon = catObj ? catObj.icon : (tx.type === 'in' ? Wallet : AlertCircle);
+
+            return (
+              <div key={tx.id} className="bg-white p-4 rounded-xl shadow-sm border border-slate-100 flex justify-between items-center group">
+                <div className="flex items-center gap-3">
+                  <div className={`p-2 rounded-lg ${tx.type === 'in' ? 'bg-indigo-100 text-indigo-600' : 'bg-pink-100 text-pink-600'}`}>
+                    <Icon size={18} />
+                  </div>
+                  <div>
+                    <p className="font-semibold text-slate-800">{tx.description}</p>
+                    <p className="text-xs text-slate-400 capitalize">{catObj ? catObj.label : 'Umum'} • {tx.date}</p>
+                  </div>
+                </div>
+                
+                <div className="flex items-center gap-3">
+                  <span className={`font-bold ${tx.type === 'in' ? 'text-indigo-600' : 'text-pink-600'}`}>
+                    {tx.type === 'in' ? '+' : '-'} {formatCurrency(tx.amount)}
+                  </span>
+                  
+                  <div className="flex items-center gap-1 pl-2 border-l border-slate-100">
+                    <button 
+                      onClick={() => startEditTransaction(tx)}
+                      className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition"
+                      title="Ubah"
+                    >
+                      <Pencil size={16} />
+                    </button>
+                    <button 
+                      onClick={() => deleteTransaction(tx.id)}
+                      className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
+                      title="Hapus"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )
+          })
+        ) : (
+          <div className="text-center py-12 text-slate-400">
+            <History size={48} className="mx-auto mb-2 opacity-20" />
+            <p>Belum ada catatan. Yuk mulai mencatat!</p>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 font-sans text-slate-900 pb-24 md:pb-0 md:pl-24">
+      <ConfirmModal 
+        isOpen={modalConfig.isOpen}
+        title={modalConfig.title}
+        message={modalConfig.message}
+        onConfirm={modalConfig.onConfirm}
+        onCancel={closeConfirm}
+      />
+
+      {/* Mobile Top Bar */}
+      <div className="md:hidden bg-white p-4 sticky top-0 z-10 shadow-sm flex justify-between items-center">
+        <div className="flex items-center gap-2">
+          <div className="bg-indigo-600 p-1.5 rounded-lg">
+            <PiggyBank className="text-white" size={20} />
+          </div>
+          <span className="font-bold text-lg text-indigo-900">SaveMate</span>
+        </div>
+      </div>
+
+      {/* Desktop Sidebar */}
+      <div className="hidden md:flex fixed left-0 top-0 h-full w-24 bg-white border-r border-slate-200 flex-col items-center py-8 z-20">
+        <div className="bg-indigo-600 p-3 rounded-xl mb-8 shadow-lg shadow-indigo-200">
+          <PiggyBank className="text-white" size={28} />
+        </div>
+        
+        <nav className="flex flex-col gap-6 w-full">
+          {[
+            { id: 'dashboard', icon: LayoutDashboard, label: 'Home' },
+            { id: 'goals', icon: Target, label: 'Mimpi' },
+            { id: 'loans', icon: CreditCard, label: 'Utang' },
+            { id: 'recap', icon: PieChartIcon, label: 'Rekap' },
+            { id: 'history', icon: History, label: 'Riwayat' },
+          ].map((item) => (
+            <button
+              key={item.id}
+              onClick={() => setActiveTab(item.id)}
+              className={`flex flex-col items-center gap-1 w-full py-3 transition relative ${activeTab === item.id ? 'text-indigo-600' : 'text-slate-400 hover:text-slate-600'}`}
+            >
+              <item.icon size={24} strokeWidth={activeTab === item.id ? 2.5 : 2} />
+              <span className="text-xs font-medium">{item.label}</span>
+              {activeTab === item.id && <div className="absolute right-0 top-1/2 -translate-y-1/2 w-1 h-8 bg-indigo-600 rounded-l-full" />}
+            </button>
+          ))}
+        </nav>
+      </div>
+
+      {/* Main Content Area */}
+      <main className="max-w-3xl mx-auto p-4 md:p-8">
+        {activeTab === 'dashboard' && renderDashboard()}
+        
+        {activeTab === 'goals' && (
+          <GoalsView 
+            goals={goals} 
+            balance={balance} 
+            onAddGoal={addGoal} 
+            onDeleteGoal={deleteGoal} 
+          />
+        )}
+
+        {/* Menu Utang */}
+        {activeTab === 'loans' && (
+          <LoansView
+            loans={loans}
+            onAddLoan={addLoan}
+            onDeleteLoan={deleteLoan}
+            onToggleLoanStatus={toggleLoanStatus}
+          />
+        )}
+
+        {activeTab === 'recap' && (
+          <MonthlyRecapView transactions={transactions} />
+        )}
+        
+        {activeTab === 'history' && renderHistory()}
+        
+        {(activeTab === 'add-money' || activeTab === 'withdraw-money') && (
+          <TransactionForm 
+            type={activeTab} 
+            onSave={addTransaction} 
+            onCancel={() => setActiveTab('dashboard')} 
+          />
+        )}
+
+        {activeTab === 'edit-transaction' && (
+          <TransactionForm 
+            initialData={editingTransaction}
+            onSave={updateTransaction} 
+            onCancel={() => {
+              setEditingTransaction(null);
+              setActiveTab('history');
+            }} 
+          />
+        )}
+      </main>
+
+      {/* Mobile Bottom Nav */}
+      <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 px-6 py-3 flex justify-between items-center z-50 safe-area-bottom">
+        {[
+          { id: 'dashboard', icon: LayoutDashboard },
+          { id: 'goals', icon: Target },
+          { id: 'loans', icon: CreditCard },
+          { id: 'recap', icon: PieChartIcon },
+          { id: 'history', icon: History },
+        ].map((item) => (
+          <button
+            key={item.id}
+            onClick={() => setActiveTab(item.id)}
+            className={`p-2 rounded-xl transition ${activeTab === item.id ? 'bg-indigo-50 text-indigo-600' : 'text-slate-400'}`}
+          >
+            <item.icon size={24} strokeWidth={activeTab === item.id ? 2.5 : 2} />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
